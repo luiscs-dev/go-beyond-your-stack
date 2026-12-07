@@ -13,6 +13,9 @@ import (
 // ErrNotFound is returned when a requested profile does not exist in the store.
 var ErrNotFound = errors.New("profile not found")
 
+// ErrValidation is returned when a profile fails domain validation.
+var ErrValidation = errors.New("invalid profile")
+
 // Level represents a developer's proficiency in a skill.
 type Level string
 
@@ -97,7 +100,7 @@ func (s *Service) Save(ctx context.Context, p Profile) error {
 		return fmt.Errorf("save profile: %w", err)
 	}
 	if err := s.Validate(p); err != nil {
-		return fmt.Errorf("validate profile: %w", err)
+		return fmt.Errorf("%w: %w", ErrValidation, err)
 	}
 	if err := s.store.Save(ctx, p); err != nil {
 		return fmt.Errorf("save profile %q: %w", p.ID, err)

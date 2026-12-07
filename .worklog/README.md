@@ -81,7 +81,7 @@ Copy the block below once per decision.
 - **Options considered:** SQLite (via database/sql and a driver); a JSON file with atomic writes.
 - **Choice:** JSON file behind a `Store` interface defined in the consuming package.
 - **Why:** no driver or cgo to debug in an unfamiliar stack, and it is easy to inspect. Trade-off: it doesn't scale and the whole file is rewritten on each save, which is fine for a demo.
-- **Agent's role:** *(what you specified, and where you corrected it)*
+- **Agent's role:**
 - **Commits:** 429bdc4
 - **Looking back:** 
 
