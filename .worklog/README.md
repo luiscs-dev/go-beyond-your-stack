@@ -73,6 +73,18 @@ Copy the block below once per decision.
 - **Commits:** abbd93b 
 - **Looking back:** 
 
+### D2. JSON-file store behind a small Store interface
+
+- **When:** day 2
+- **Area:** data
+- **Context:** profiles need to persist between runs, and I want the least setup and the fewest dependencies.
+- **Options considered:** SQLite (via database/sql and a driver); a JSON file with atomic writes.
+- **Choice:** JSON file behind a `Store` interface defined in the consuming package.
+- **Why:** no driver or cgo to debug in an unfamiliar stack, and it is easy to inspect. Trade-off: it doesn't scale and the whole file is rewritten on each save, which is fine for a demo.
+- **Agent's role:** *(what you specified, and where you corrected it)*
+- **Commits:** 429bdc4
+- **Looking back:** 
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
