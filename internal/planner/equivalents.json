@@ -1,0 +1,51 @@
+{
+  "aliases": {
+    "52": ["go", "golang"],
+    "75": ["python", "py"],
+    "92": ["sql"]
+  },
+  "goals": {
+    "go-backend": {
+      "name": "Go backend developer",
+      "targets": [52]
+    }
+  },
+  "lessons": {
+    "52": [
+      {
+        "id": "go-types",
+        "title": "Types, structs and zero values",
+        "minutes": 20,
+        "requires": []
+      },
+      {
+        "id": "go-errors",
+        "title": "Errors as values and %w wrapping",
+        "minutes": 20,
+        "requires": ["go-types"],
+        "skip_if": [
+          {
+            "skill": 75,
+            "min_level": "expert",
+            "reason": "you handle failures in Python already, so only learn that Go returns errors instead of raising",
+            "shrink_to_minutes": 10
+          }
+        ]
+      },
+      {
+        "id": "go-testing",
+        "title": "Table-driven tests with t.Run",
+        "minutes": 20,
+        "requires": ["go-types"],
+        "skip_if": [
+          {
+            "skill": 75,
+            "min_level": "comfortable",
+            "reason": "you know pytest parametrization, so only learn the Go syntax",
+            "shrink_to_minutes": 8
+          }
+        ]
+      }
+    ]
+  }
+}
