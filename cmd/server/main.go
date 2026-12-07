@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"pathfinder/internal/gap"
 	"pathfinder/internal/httpapi"
 	"pathfinder/internal/profile"
 	"pathfinder/internal/skills"
@@ -49,7 +50,8 @@ func run(logger *slog.Logger) error {
 
 	st := store.NewJSONStore(dataPath)
 	profSvc := profile.NewService(st, graph)
-	apiHandler := httpapi.LimitRequestBody(maxRequestBodyBytes, httpapi.NewHandler(profSvc))
+	gapAnalyzer := gap.NewAnalyzer(graph)
+	apiHandler := httpapi.LimitRequestBody(maxRequestBodyBytes, httpapi.NewHandler(profSvc, gapAnalyzer))
 
 	srv := &http.Server{
 		Addr:              addr,

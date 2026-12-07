@@ -141,7 +141,7 @@ func buildNameIndex(raw []Skill) map[string]ID {
 		"next":     "next.js",
 		"nextjs":   "next.js",
 		"postgres": "postgresql",
-		"golang":   "go",
+		"go":       "golang",
 		"k8s":      "kubernetes",
 		"dotnet":   ".net",
 	}

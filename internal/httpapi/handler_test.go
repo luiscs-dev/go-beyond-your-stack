@@ -10,10 +10,19 @@ import (
 	"strings"
 	"testing"
 
+	"pathfinder/internal/gap"
 	"pathfinder/internal/httpapi"
 	"pathfinder/internal/profile"
 	"pathfinder/internal/skills"
 )
+
+type fakeGapAnalyzer struct {
+	gaps []gap.Gap
+}
+
+func (f *fakeGapAnalyzer) AnalyzeProfile(_ profile.Profile) []gap.Gap {
+	return f.gaps
+}
 
 type fakeProfileService struct {
 	profiles map[string]profile.Profile
@@ -191,6 +200,88 @@ func TestProfileHandlers(t *testing.T) {
 			path:       "/profiles/dev-1",
 			wantStatus: http.StatusMethodNotAllowed,
 		},
+		{
+			name:   "GET /profiles/{id}/gaps returns gaps",
+			method: http.MethodGet,
+			path:   "/profiles/dev-1/gaps",
+			setup: func(f *fakeProfileService) {
+				f.profiles[seed.ID] = seed
+			},
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				var got struct {
+					ProfileID string    `json:"profile_id"`
+					Gaps      []gap.Gap `json:"gaps"`
+				}
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatalf("unmarshal gaps response: %v", err)
+				}
+				if got.ProfileID != "dev-1" || len(got.Gaps) != 1 || got.Gaps[0].Name != "Go" {
+					t.Errorf("unexpected gaps response: %+v", got)
+				}
+			},
+		},
+		{
+			name:       "GET /profiles/{id}/gaps missing profile returns 404",
+			method:     http.MethodGet,
+			path:       "/profiles/missing/gaps",
+			wantStatus: http.StatusNotFound,
+			wantErr:    true,
+		},
+		{
+			name:   "POST /profiles/{id}/targets/{skillID} adds target",
+			method: http.MethodPost,
+			path:   "/profiles/dev-1/targets/75",
+			setup: func(f *fakeProfileService) {
+				p := seed
+				p.Removed = []skills.ID{skills.ID(75)}
+				f.profiles[seed.ID] = p
+			},
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				var got profile.Profile
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatalf("unmarshal response: %v", err)
+				}
+				if len(got.Added) != 1 || got.Added[0] != skills.ID(75) || len(got.Removed) != 0 {
+					t.Errorf("unexpected targets after POST: added=%v removed=%v", got.Added, got.Removed)
+				}
+			},
+		},
+		{
+			name:       "POST /profiles/{id}/targets/{skillID} invalid skillID returns 400",
+			method:     http.MethodPost,
+			path:       "/profiles/dev-1/targets/abc",
+			wantStatus: http.StatusBadRequest,
+			wantErr:    true,
+		},
+		{
+			name:   "DELETE /profiles/{id}/targets/{skillID} removes target",
+			method: http.MethodDelete,
+			path:   "/profiles/dev-1/targets/75",
+			setup: func(f *fakeProfileService) {
+				p := seed
+				p.Added = []skills.ID{skills.ID(75)}
+				f.profiles[seed.ID] = p
+			},
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				var got profile.Profile
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatalf("unmarshal response: %v", err)
+				}
+				if len(got.Removed) != 1 || got.Removed[0] != skills.ID(75) || len(got.Added) != 0 {
+					t.Errorf("unexpected targets after DELETE: added=%v removed=%v", got.Added, got.Removed)
+				}
+			},
+		},
+		{
+			name:       "DELETE /profiles/{id}/targets/{skillID} missing profile returns 404",
+			method:     http.MethodDelete,
+			path:       "/profiles/missing/targets/75",
+			wantStatus: http.StatusNotFound,
+			wantErr:    true,
+		},
 	}
 
 	for _, tc := range tests {
@@ -199,7 +290,12 @@ func TestProfileHandlers(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(svc)
 			}
-			h := httpapi.NewHandler(svc)
+			gaps := &fakeGapAnalyzer{
+				gaps: []gap.Gap{
+					{SkillID: skills.ID(100), Name: "Go", Reason: "Go: required for target goal"},
+				},
+			}
+			h := httpapi.NewHandler(svc, gaps)
 
 			req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(tc.body))
 			rec := httptest.NewRecorder()

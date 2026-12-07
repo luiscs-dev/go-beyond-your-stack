@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"pathfinder/internal/gap"
 	"pathfinder/internal/profile"
+	"pathfinder/internal/skills"
 )
 
 const defaultMaxBodyBytes = 1 << 20 // 1 MiB
@@ -20,19 +23,31 @@ type ProfileService interface {
 	Save(ctx context.Context, p profile.Profile) error
 }
 
+// GapAnalyzer computes missing target skills for a profile.
+type GapAnalyzer interface {
+	AnalyzeProfile(p profile.Profile) []gap.Gap
+}
+
 // handler holds dependencies for the HTTP API routes.
 // Methods take *handler as a pointer receiver so the struct is not copied per request.
 type handler struct {
 	profiles ProfileService
+	gaps     GapAnalyzer
 }
 
 // NewHandler builds an http.Handler with Go 1.22 method-based routing.
-func NewHandler(profiles ProfileService) http.Handler {
-	h := &handler{profiles: profiles}
+func NewHandler(profiles ProfileService, gaps GapAnalyzer) http.Handler {
+	h := &handler{
+		profiles: profiles,
+		gaps:     gaps,
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /profiles", h.createProfile)
 	mux.HandleFunc("GET /profiles/{id}", h.getProfile)
 	mux.HandleFunc("PUT /profiles/{id}/skills", h.updateProfileSkills)
+	mux.HandleFunc("GET /profiles/{id}/gaps", h.getProfileGaps)
+	mux.HandleFunc("POST /profiles/{id}/targets/{skillID}", h.addProfileTarget)
+	mux.HandleFunc("DELETE /profiles/{id}/targets/{skillID}", h.removeProfileTarget)
 	return LimitRequestBody(defaultMaxBodyBytes, mux)
 }
 
@@ -125,6 +140,114 @@ func (h *handler) updateProfileSkills(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, p)
+}
+
+type gapsResponse struct {
+	ProfileID string    `json:"profile_id"`
+	Gaps      []gap.Gap `json:"gaps"`
+}
+
+func (h *handler) getProfileGaps(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "profile id is required")
+		return
+	}
+	if h.gaps == nil {
+		writeError(w, http.StatusInternalServerError, "gap analyzer is not configured")
+		return
+	}
+
+	p, err := h.profiles.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, profile.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "profile not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load profile")
+		return
+	}
+
+	gaps := h.gaps.AnalyzeProfile(p)
+	if gaps == nil {
+		gaps = []gap.Gap{}
+	}
+	writeJSON(w, http.StatusOK, gapsResponse{
+		ProfileID: p.ID,
+		Gaps:      gaps,
+	})
+}
+
+func (h *handler) addProfileTarget(w http.ResponseWriter, r *http.Request) {
+	h.updateProfileTarget(w, r, true)
+}
+
+func (h *handler) removeProfileTarget(w http.ResponseWriter, r *http.Request) {
+	h.updateProfileTarget(w, r, false)
+}
+
+func (h *handler) updateProfileTarget(w http.ResponseWriter, r *http.Request, add bool) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "profile id is required")
+		return
+	}
+
+	rawSkillID := strings.TrimSpace(r.PathValue("skillID"))
+	parsed, err := strconv.Atoi(rawSkillID)
+	if err != nil || parsed <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid skill id")
+		return
+	}
+	skillID := skills.ID(parsed)
+
+	p, err := h.profiles.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, profile.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "profile not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load profile")
+		return
+	}
+
+	if add {
+		p.Removed = removeSkillID(p.Removed, skillID)
+		p.Added = appendUniqueSkillID(p.Added, skillID)
+	} else {
+		p.Added = removeSkillID(p.Added, skillID)
+		p.Removed = appendUniqueSkillID(p.Removed, skillID)
+	}
+
+	if err := h.profiles.Save(r.Context(), p); err != nil {
+		if errors.Is(err, profile.ErrValidation) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to save profile")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, p)
+}
+
+func appendUniqueSkillID(ids []skills.ID, target skills.ID) []skills.ID {
+	for _, id := range ids {
+		if id == target {
+			return ids
+		}
+	}
+	return append(ids, target)
+}
+
+func removeSkillID(ids []skills.ID, target skills.ID) []skills.ID {
+	out := make([]skills.ID, 0, len(ids))
+	for _, id := range ids {
+		if id != target {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
