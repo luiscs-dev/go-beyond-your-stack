@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"pathfinder/internal/gap"
 	"pathfinder/internal/httpapi"
@@ -26,11 +27,24 @@ func (f *fakeGapAnalyzer) AnalyzeProfile(_ profile.Profile) []gap.Gap {
 }
 
 type fakePathBuilder struct {
-	path planner.Path
+	path   planner.Path
+	replan planner.ReplanResult
 }
 
 func (f *fakePathBuilder) Build(_ []gap.Gap, _ profile.Profile) planner.Path {
 	return f.path
+}
+
+func (f *fakePathBuilder) Replan(_ []gap.Gap, _ profile.Profile, _ time.Time) planner.ReplanResult {
+	return f.replan
+}
+
+type fixedClock struct {
+	now time.Time
+}
+
+func (c fixedClock) Now() time.Time {
+	return c.now
 }
 
 type fakeProfileService struct {
@@ -319,6 +333,115 @@ func TestProfileHandlers(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 			wantErr:    true,
 		},
+		{
+			name:   "POST /steps/{id}/done marks step done",
+			method: http.MethodPost,
+			path:   "/steps/go-types/done",
+			body:   `{"profile_id":"dev-1"}`,
+			setup: func(f *fakeProfileService) {
+				p := seed
+				p.Plan = &profile.PlanState{
+					Goal: p.Goal,
+					Steps: []profile.PlannedStep{
+						{ID: "go-types", SkillID: skills.ID(52), Title: "Types", Minutes: 20},
+						{ID: "go-errors", SkillID: skills.ID(52), Title: "Errors", Minutes: 20, Requires: []string{"go-types"}},
+					},
+				}
+				f.profiles[seed.ID] = p
+			},
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				var got struct {
+					StepID string            `json:"step_id"`
+					Plan   profile.PlanState `json:"plan"`
+				}
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatalf("unmarshal step done response: %v", err)
+				}
+				if got.StepID != "go-types" || !got.Plan.Steps[0].Done || got.Plan.Steps[0].DoneAt == nil {
+					t.Errorf("unexpected step done response: %+v", got)
+				}
+			},
+		},
+		{
+			name:   "GET /profiles/{id}/next returns next step",
+			method: http.MethodGet,
+			path:   "/profiles/dev-1/next",
+			setup: func(f *fakeProfileService) {
+				p := seed
+				p.Plan = &profile.PlanState{
+					Goal: p.Goal,
+					Steps: []profile.PlannedStep{
+						{ID: "go-types", SkillID: skills.ID(52), Title: "Types", Minutes: 20, Done: true},
+						{ID: "go-errors", SkillID: skills.ID(52), Title: "Errors", Minutes: 20, Requires: []string{"go-types"}},
+					},
+				}
+				f.profiles[seed.ID] = p
+			},
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				var got struct {
+					Done      bool                 `json:"done"`
+					Remaining int                  `json:"remaining"`
+					Next      *profile.PlannedStep `json:"next"`
+				}
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatalf("unmarshal next response: %v", err)
+				}
+				if got.Done || got.Remaining != 1 || got.Next == nil || got.Next.ID != "go-errors" {
+					t.Errorf("unexpected next response: %+v", got)
+				}
+			},
+		},
+		{
+			name:   "GET /profiles/{id}/next reports done when all steps completed",
+			method: http.MethodGet,
+			path:   "/profiles/dev-1/next",
+			setup: func(f *fakeProfileService) {
+				p := seed
+				p.Plan = &profile.PlanState{
+					Goal: p.Goal,
+					Steps: []profile.PlannedStep{
+						{ID: "go-types", SkillID: skills.ID(52), Title: "Types", Minutes: 20, Done: true},
+					},
+				}
+				f.profiles[seed.ID] = p
+			},
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				var got struct {
+					Done      bool `json:"done"`
+					Remaining int  `json:"remaining"`
+				}
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatalf("unmarshal next response: %v", err)
+				}
+				if !got.Done || got.Remaining != 0 {
+					t.Errorf("expected done=true, remaining=0, got %+v", got)
+				}
+			},
+		},
+		{
+			name:   "POST /profiles/{id}/replan updates plan",
+			method: http.MethodPost,
+			path:   "/profiles/dev-1/replan",
+			setup: func(f *fakeProfileService) {
+				f.profiles[seed.ID] = seed
+			},
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				var got struct {
+					ProfileID string               `json:"profile_id"`
+					Result    planner.ReplanResult `json:"result"`
+				}
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatalf("unmarshal replan response: %v", err)
+				}
+				if got.ProfileID != "dev-1" || !got.Result.ReviewInserted {
+					t.Errorf("unexpected replan response: %+v", got)
+				}
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -337,8 +460,15 @@ func TestProfileHandlers(t *testing.T) {
 					Steps:   []planner.Step{{ID: "go-types", SkillID: skills.ID(52), Title: "Types", Minutes: 20}},
 					Skipped: []planner.SkippedItem{},
 				},
+				replan: planner.ReplanResult{
+					ReviewInserted: true,
+					Plan: profile.PlanState{
+						Steps: []profile.PlannedStep{{ID: "review-go-types", SkillID: skills.ID(52), Title: "Review: Types", Minutes: 8}},
+					},
+				},
 			}
-			h := httpapi.NewHandler(svc, gaps, pb)
+			clock := fixedClock{now: time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)}
+			h := httpapi.NewHandler(svc, gaps, pb, clock)
 
 			req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(tc.body))
 			rec := httptest.NewRecorder()

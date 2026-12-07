@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"pathfinder/internal/gap"
 	"pathfinder/internal/planner"
@@ -32,6 +33,12 @@ type GapAnalyzer interface {
 // PathBuilder turns skill gaps and a profile into a learning path.
 type PathBuilder interface {
 	Build(gaps []gap.Gap, p profile.Profile) planner.Path
+	Replan(gaps []gap.Gap, p profile.Profile, now time.Time) planner.ReplanResult
+}
+
+// Clock provides the current time for progress timestamps and replanning.
+type Clock interface {
+	Now() time.Time
 }
 
 // handler holds dependencies for the HTTP API routes.
@@ -40,14 +47,19 @@ type handler struct {
 	profiles ProfileService
 	gaps     GapAnalyzer
 	planner  PathBuilder
+	clock    Clock
 }
 
 // NewHandler builds an http.Handler with Go 1.22 method-based routing.
-func NewHandler(profiles ProfileService, gaps GapAnalyzer, pb PathBuilder) http.Handler {
+func NewHandler(profiles ProfileService, gaps GapAnalyzer, pb PathBuilder, clock Clock) http.Handler {
+	if clock == nil {
+		clock = planner.RealClock{}
+	}
 	h := &handler{
 		profiles: profiles,
 		gaps:     gaps,
 		planner:  pb,
+		clock:    clock,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /profiles", h.createProfile)
@@ -57,6 +69,9 @@ func NewHandler(profiles ProfileService, gaps GapAnalyzer, pb PathBuilder) http.
 	mux.HandleFunc("POST /profiles/{id}/targets/{skillID}", h.addProfileTarget)
 	mux.HandleFunc("DELETE /profiles/{id}/targets/{skillID}", h.removeProfileTarget)
 	mux.HandleFunc("POST /profiles/{id}/path", h.buildProfilePath)
+	mux.HandleFunc("POST /steps/{id}/done", h.markStepDone)
+	mux.HandleFunc("GET /profiles/{id}/next", h.getNextStep)
+	mux.HandleFunc("POST /profiles/{id}/replan", h.replanProfile)
 	return LimitRequestBody(defaultMaxBodyBytes, mux)
 }
 
@@ -268,9 +283,171 @@ func (h *handler) buildProfilePath(w http.ResponseWriter, r *http.Request) {
 
 	gaps := h.gaps.AnalyzeProfile(p)
 	path := h.planner.Build(gaps, p)
+	state := planner.ToPlanState(p, path, h.clock.Now())
+	p.Plan = &state
+	if err := h.profiles.Save(r.Context(), p); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save learning path")
+		return
+	}
+
 	writeJSON(w, http.StatusOK, pathResponse{
 		ProfileID: p.ID,
 		Path:      path,
+	})
+}
+
+type stepDoneRequest struct {
+	ProfileID string `json:"profile_id"`
+}
+
+type stepDoneResponse struct {
+	ProfileID string            `json:"profile_id"`
+	StepID    string            `json:"step_id"`
+	Plan      profile.PlanState `json:"plan"`
+}
+
+func (h *handler) markStepDone(w http.ResponseWriter, r *http.Request) {
+	stepID := strings.TrimSpace(r.PathValue("id"))
+	if stepID == "" {
+		writeError(w, http.StatusBadRequest, "step id is required")
+		return
+	}
+
+	profileID := strings.TrimSpace(r.URL.Query().Get("profile_id"))
+	if profileID == "" && r.Body != nil {
+		var req stepDoneRequest
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		profileID = strings.TrimSpace(req.ProfileID)
+	}
+	if profileID == "" {
+		writeError(w, http.StatusBadRequest, "profile_id is required")
+		return
+	}
+
+	p, err := h.profiles.Get(r.Context(), profileID)
+	if err != nil {
+		if errors.Is(err, profile.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "profile not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load profile")
+		return
+	}
+	if p.Plan == nil {
+		writeError(w, http.StatusNotFound, "profile has no active plan")
+		return
+	}
+
+	now := h.clock.Now().UTC()
+	found := false
+	for i := range p.Plan.Steps {
+		if p.Plan.Steps[i].ID == stepID {
+			p.Plan.Steps[i].Done = true
+			p.Plan.Steps[i].DoneAt = &now
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "step not found in plan")
+		return
+	}
+	p.Plan.LastActivityAt = &now
+
+	if err := h.profiles.Save(r.Context(), p); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save progress")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, stepDoneResponse{
+		ProfileID: p.ID,
+		StepID:    stepID,
+		Plan:      *p.Plan,
+	})
+}
+
+type nextStepResponse struct {
+	ProfileID string               `json:"profile_id"`
+	Done      bool                 `json:"done"`
+	Next      *profile.PlannedStep `json:"next,omitempty"`
+	Remaining int                  `json:"remaining"`
+}
+
+func (h *handler) getNextStep(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "profile id is required")
+		return
+	}
+
+	p, err := h.profiles.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, profile.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "profile not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load profile")
+		return
+	}
+
+	next, remaining, ok := planner.NextStep(p.Plan)
+	if !ok {
+		writeJSON(w, http.StatusOK, nextStepResponse{
+			ProfileID: p.ID,
+			Done:      true,
+			Remaining: 0,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, nextStepResponse{
+		ProfileID: p.ID,
+		Done:      false,
+		Next:      &next,
+		Remaining: remaining,
+	})
+}
+
+type replanResponse struct {
+	ProfileID string               `json:"profile_id"`
+	Result    planner.ReplanResult `json:"result"`
+}
+
+func (h *handler) replanProfile(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "profile id is required")
+		return
+	}
+	if h.gaps == nil || h.planner == nil {
+		writeError(w, http.StatusInternalServerError, "path builder is not configured")
+		return
+	}
+
+	p, err := h.profiles.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, profile.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "profile not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load profile")
+		return
+	}
+
+	gaps := h.gaps.AnalyzeProfile(p)
+	res := h.planner.Replan(gaps, p, h.clock.Now())
+	planCopy := res.Plan
+	p.Plan = &planCopy
+
+	if err := h.profiles.Save(r.Context(), p); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save replanned path")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, replanResponse{
+		ProfileID: p.ID,
+		Result:    res,
 	})
 }
 

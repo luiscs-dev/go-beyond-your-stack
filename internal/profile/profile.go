@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"pathfinder/internal/skills"
 )
@@ -45,6 +46,27 @@ type SkillEntry struct {
 	Years   float64   `json:"years"`
 }
 
+// PlannedStep is a persisted step in a developer's active learning path.
+type PlannedStep struct {
+	ID       string     `json:"id"`
+	SkillID  skills.ID  `json:"skill_id"`
+	Title    string     `json:"title"`
+	Minutes  int        `json:"minutes"`
+	Requires []string   `json:"requires,omitempty"`
+	Note     string     `json:"note,omitempty"`
+	Done     bool       `json:"done,omitempty"`
+	DoneAt   *time.Time `json:"done_at,omitempty"`
+}
+
+// PlanState records the active learning plan and progress for a profile.
+type PlanState struct {
+	Goal           string        `json:"goal,omitempty"`
+	Added          []skills.ID   `json:"added,omitempty"`
+	Removed        []skills.ID   `json:"removed,omitempty"`
+	Steps          []PlannedStep `json:"steps,omitempty"`
+	LastActivityAt *time.Time    `json:"last_activity_at,omitempty"`
+}
+
 // Profile holds a developer's current skills, learning goal, and manual target overrides.
 // Profile is passed and returned as a value because its fields are small and its slices
 // are explicitly replaced on save rather than mutated in place across callers.
@@ -54,6 +76,7 @@ type Profile struct {
 	Goal    string       `json:"goal"`
 	Added   []skills.ID  `json:"added,omitempty"`
 	Removed []skills.ID  `json:"removed,omitempty"`
+	Plan    *PlanState   `json:"plan,omitempty"`
 }
 
 // Store persists and retrieves developer profiles.

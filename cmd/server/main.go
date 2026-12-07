@@ -58,7 +58,7 @@ func run(logger *slog.Logger) error {
 	profSvc := profile.NewService(st, graph)
 	gapAnalyzer := gap.NewAnalyzer(graph)
 	pathBuilder := planner.NewBuilder(graph, overlay)
-	apiHandler := httpapi.LimitRequestBody(maxRequestBodyBytes, httpapi.NewHandler(profSvc, gapAnalyzer, pathBuilder))
+	apiHandler := httpapi.LimitRequestBody(maxRequestBodyBytes, httpapi.NewHandler(profSvc, gapAnalyzer, pathBuilder, planner.RealClock{}))
 
 	srv := &http.Server{
 		Addr:              addr,
