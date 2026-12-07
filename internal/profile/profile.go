@@ -48,14 +48,15 @@ type SkillEntry struct {
 
 // PlannedStep is a persisted step in a developer's active learning path.
 type PlannedStep struct {
-	ID       string     `json:"id"`
-	SkillID  skills.ID  `json:"skill_id"`
-	Title    string     `json:"title"`
-	Minutes  int        `json:"minutes"`
-	Requires []string   `json:"requires,omitempty"`
-	Note     string     `json:"note,omitempty"`
-	Done     bool       `json:"done,omitempty"`
-	DoneAt   *time.Time `json:"done_at,omitempty"`
+	ID          string     `json:"id"`
+	SkillID     skills.ID  `json:"skill_id"`
+	Title       string     `json:"title"`
+	Minutes     int        `json:"minutes"`
+	Requires    []string   `json:"requires,omitempty"`
+	Note        string     `json:"note,omitempty"`
+	Explanation string     `json:"explanation,omitempty"`
+	Done        bool       `json:"done,omitempty"`
+	DoneAt      *time.Time `json:"done_at,omitempty"`
 }
 
 // PlanState records the active learning plan and progress for a profile.

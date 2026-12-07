@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"pathfinder/internal/advisor"
 	"pathfinder/internal/gap"
 	"pathfinder/internal/httpapi"
 	"pathfinder/internal/planner"
@@ -58,7 +59,10 @@ func run(logger *slog.Logger) error {
 	profSvc := profile.NewService(st, graph)
 	gapAnalyzer := gap.NewAnalyzer(graph)
 	pathBuilder := planner.NewBuilder(graph, overlay)
-	apiHandler := httpapi.LimitRequestBody(maxRequestBodyBytes, httpapi.NewHandler(profSvc, gapAnalyzer, pathBuilder, planner.RealClock{}))
+	llmAdvisor := advisor.NewLLMAdvisor(advisor.NewConfigFromEnv(), graph)
+	kwAdvisor := advisor.NewKeywordAdvisor(graph, overlay)
+	adv := advisor.NewFallbackAdvisor(llmAdvisor, kwAdvisor)
+	apiHandler := httpapi.LimitRequestBody(maxRequestBodyBytes, httpapi.NewHandler(profSvc, gapAnalyzer, pathBuilder, planner.RealClock{}, adv))
 
 	srv := &http.Server{
 		Addr:              addr,

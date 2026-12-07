@@ -38,12 +38,13 @@ func ToPlanState(p profile.Profile, path Path, now time.Time) profile.PlanState 
 	steps := make([]profile.PlannedStep, 0, len(path.Steps))
 	for _, s := range path.Steps {
 		steps = append(steps, profile.PlannedStep{
-			ID:       s.ID,
-			SkillID:  s.SkillID,
-			Title:    s.Title,
-			Minutes:  s.Minutes,
-			Requires: slices.Clone(s.Requires),
-			Note:     s.Note,
+			ID:          s.ID,
+			SkillID:     s.SkillID,
+			Title:       s.Title,
+			Minutes:     s.Minutes,
+			Requires:    slices.Clone(s.Requires),
+			Note:        s.Note,
+			Explanation: s.Explanation,
 		})
 	}
 	t := now.UTC()

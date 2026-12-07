@@ -17,12 +17,13 @@ const (
 
 // Step represents a single actionable learning unit in a generated Path.
 type Step struct {
-	ID       string    `json:"id"`
-	SkillID  skills.ID `json:"skill_id"`
-	Title    string    `json:"title"`
-	Minutes  int       `json:"minutes"`
-	Requires []string  `json:"requires,omitempty"`
-	Note     string    `json:"note,omitempty"`
+	ID          string    `json:"id"`
+	SkillID     skills.ID `json:"skill_id"`
+	Title       string    `json:"title"`
+	Minutes     int       `json:"minutes"`
+	Requires    []string  `json:"requires,omitempty"`
+	Note        string    `json:"note,omitempty"`
+	Explanation string    `json:"explanation,omitempty"`
 }
 
 // SkippedItem records a lesson omitted from the path because the developer's

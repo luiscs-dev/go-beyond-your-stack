@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"pathfinder/internal/advisor"
 	"pathfinder/internal/gap"
 	"pathfinder/internal/planner"
 	"pathfinder/internal/profile"
@@ -41,6 +42,13 @@ type Clock interface {
 	Now() time.Time
 }
 
+// Advisor interprets goals and optionally provides step explanations.
+// Defined in httpapi where it is consumed.
+type Advisor interface {
+	InterpretGoal(ctx context.Context, text string) (advisor.Result, error)
+	ExplainSteps(ctx context.Context, steps []planner.Step, p profile.Profile) map[string]string
+}
+
 // handler holds dependencies for the HTTP API routes.
 // Methods take *handler as a pointer receiver so the struct is not copied per request.
 type handler struct {
@@ -48,18 +56,24 @@ type handler struct {
 	gaps     GapAnalyzer
 	planner  PathBuilder
 	clock    Clock
+	advisor  Advisor
 }
 
 // NewHandler builds an http.Handler with Go 1.22 method-based routing.
-func NewHandler(profiles ProfileService, gaps GapAnalyzer, pb PathBuilder, clock Clock) http.Handler {
+func NewHandler(profiles ProfileService, gaps GapAnalyzer, pb PathBuilder, clock Clock, adv ...Advisor) http.Handler {
 	if clock == nil {
 		clock = planner.RealClock{}
+	}
+	var goalAdvisor Advisor
+	if len(adv) > 0 {
+		goalAdvisor = adv[0]
 	}
 	h := &handler{
 		profiles: profiles,
 		gaps:     gaps,
 		planner:  pb,
 		clock:    clock,
+		advisor:  goalAdvisor,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /profiles", h.createProfile)
@@ -283,6 +297,15 @@ func (h *handler) buildProfilePath(w http.ResponseWriter, r *http.Request) {
 
 	gaps := h.gaps.AnalyzeProfile(p)
 	path := h.planner.Build(gaps, p)
+	if h.advisor != nil {
+		if explanations := h.advisor.ExplainSteps(r.Context(), path.Steps, p); len(explanations) > 0 {
+			for i := range path.Steps {
+				if exp, ok := explanations[path.Steps[i].ID]; ok && strings.TrimSpace(exp) != "" {
+					path.Steps[i].Explanation = exp
+				}
+			}
+		}
+	}
 	state := planner.ToPlanState(p, path, h.clock.Now())
 	p.Plan = &state
 	if err := h.profiles.Save(r.Context(), p); err != nil {
