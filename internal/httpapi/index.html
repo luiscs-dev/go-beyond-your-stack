@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pathfinder — Learning Path Builder</title>
+  <style>
+    :root {
+      --bg: #f7f8fa;
+      --card: #ffffff;
+      --border: #d8dee4;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #0969da;
+      --ok: #1a7f37;
+      --warn: #9a6700;
+      --err: #cf222e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      max-width: 1100px;
+      margin: 0 auto 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .status { font-size: 0.9rem; color: var(--muted); }
+    .status.error { color: var(--err); }
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 1.1rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-top: 8px;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 6px 8px;
+      margin-top: 4px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font: inherit;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    button {
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: #fff;
+      cursor: pointer;
+      font: inherit;
+      font-size: 0.9rem;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    ul {
+      margin: 10px 0 0;
+      padding-left: 18px;
+    }
+    li { margin-bottom: 8px; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+    }
+    .badge.llm { background: #dafbe1; color: var(--ok); border-color: #aceebb; }
+    .badge.fallback { background: #fff8c5; color: var(--warn); border-color: #eed888; }
+    .done { text-decoration: line-through; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Pathfinder</h1>
+    <div id="status" class="status">Ready</div>
+  </header>
+
+  <main>
+    <!-- 1. Profile Form -->
+    <section>
+      <h2>1. Skill Profile</h2>
+      <label for="profile-id">Profile ID</label>
+      <input id="profile-id" value="dev-1" placeholder="e.g. dev-1">
+
+      <label for="profile-goal">Goal</label>
+      <input id="profile-goal" value="go-backend" placeholder="e.g. go-backend or Learn Golang">
+
+      <label for="profile-skills">Skills (JSON array of {skill_id, level, years})</label>
+      <textarea id="profile-skills" rows="4">[{"skill_id": 145, "level": "expert", "years": 3}]</textarea>
+
+      <div class="row">
+        <button class="primary" id="btn-save-profile">Save Profile</button>
+        <button id="btn-load-profile">Load Profile</button>
+      </div>
+    </section>
+
+    <!-- 2. Gap List with Add / Remove -->
+    <section>
+      <h2>2. Gap Analysis</h2>
+      <div class="row">
+        <button class="primary" id="btn-load-gaps">Analyze Gaps</button>
+      </div>
+      <div class="row">
+        <input id="target-skill-id" type="number" placeholder="Skill ID (e.g. 52)" style="flex:1">
+        <button id="btn-add-target">Add Target</button>
+        <button id="btn-remove-target">Remove Target</button>
+      </div>
+      <ul id="gaps-list"><li class="muted">No gaps loaded yet.</li></ul>
+    </section>
+
+    <!-- 3. Learning Path with Skipped Items -->
+    <section>
+      <h2>3. 20-Minute Learning Path</h2>
+      <div class="row">
+        <button class="primary" id="btn-build-path">Build Path</button>
+      </div>
+      <h3>Steps</h3>
+      <ol id="path-steps"><li class="muted">Build a path to see steps.</li></ol>
+      <h3>Skipped</h3>
+      <ul id="path-skipped"><li class="muted">None</li></ul>
+    </section>
+
+    <!-- 4. Progress & Replan -->
+    <section>
+      <h2>4. Progress &amp; Replan</h2>
+      <div class="row">
+        <button class="primary" id="btn-next-step">Next Step</button>
+        <button id="btn-replan">Replan</button>
+      </div>
+      <div id="next-step-box" class="muted" style="margin-top:10px">No active step loaded.</div>
+      <div id="replan-box" class="muted" style="margin-top:8px"></div>
+    </section>
+
+    <!-- 5. Agent Panel -->
+    <section>
+      <h2>5. Goal Advisor Agent</h2>
+      <label for="agent-goal">Free-text Goal</label>
+      <input id="agent-goal" value="Learn Go backend" placeholder="Describe what you want to learn">
+      <div class="row">
+        <button class="primary" id="btn-interpret">Interpret Goal</button>
+        <span id="agent-source" class="badge" style="display:none"></span>
+      </div>
+      <div id="agent-targets" class="muted" style="margin-top:10px">No interpretation run yet.</div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function setStatus(msg, isError = false) {
+      const el = $("status");
+      el.textContent = msg;
+      el.className = isError ? "status error" : "status";
+    }
+
+    async function api(method, url, body) {
+      const opts = { method, headers: {} };
+      if (body !== undefined) {
+        opts.headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(body);
+      }
+      const res = await fetch(url, opts);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    function profileID() {
+      return $("profile-id").value.trim();
+    }
+
+    $("btn-save-profile").onclick = async () => {
+      try {
+        const skills = JSON.parse($("profile-skills").value || "[]");
+        const p = await api("POST", "/profiles", {
+          id: profileID(),
+          goal: $("profile-goal").value.trim(),
+          skills
+        });
+        setStatus(`Saved profile ${p.id}`);
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    };
+
+    $("btn-load-profile").onclick = async () => {
+      try {
+        const p = await api("GET", `/profiles/${encodeURIComponent(profileID())}`);
+        $("profile-goal").value = p.goal || "";
+        $("profile-skills").value = JSON.stringify(p.skills || [], null, 2);
+        if (p.plan && p.plan.steps) {
+          renderPlanSteps(p.plan.steps);
+        }
+        setStatus(`Loaded profile ${p.id}`);
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    };
+
+    async function loadGaps() {
+      const data = await api("GET", `/profiles/${encodeURIComponent(profileID())}/gaps`);
+      const list = $("gaps-list");
+      list.innerHTML = "";
+      if (!data.gaps || data.gaps.length === 0) {
+        list.innerHTML = '<li class="muted">No skill gaps.</li>';
+        return;
+      }
+      for (const g of data.gaps) {
+        const li = document.createElement("li");
+        li.textContent = `${g.name} (#${g.skill_id}) — ${g.reason}`;
+        list.appendChild(li);
+      }
+    }
+
+    $("btn-load-gaps").onclick = async () => {
+      try {
+        await loadGaps();
+        setStatus("Updated gaps");
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    };
+
+    $("btn-add-target").onclick = async () => {
+      try {
+        const sid = $("target-skill-id").value.trim();
+        await api("POST", `/profiles/${encodeURIComponent(profileID())}/targets/${encodeURIComponent(sid)}`);
+        await loadGaps();
+        setStatus(`Added target ${sid}`);
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    };
+
+    $("btn-remove-target").onclick = async () => {
+      try {
+        const sid = $("target-skill-id").value.trim();
+        await api("DELETE", `/profiles/${encodeURIComponent(profileID())}/targets/${encodeURIComponent(sid)}`);
+        await loadGaps();
+        setStatus(`Removed target ${sid}`);
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    };
+
+    function renderPlanSteps(steps) {
+      const ol = $("path-steps");
+      ol.innerHTML = "";
+      if (!steps || steps.length === 0) {
+        ol.innerHTML = '<li class="muted">No steps needed.</li>';
+        return;
+      }
+      for (const s of steps) {
+        const li = document.createElement("li");
+        const title = document.createElement("span");
+        title.textContent = `[${s.id}] ${s.title} (${s.minutes}m)`;
+        if (s.done) title.className = "done";
+        li.appendChild(title);
+
+        if (s.note) {
+          const note = document.createElement("div");
+          note.className = "muted";
+          note.textContent = s.note;
+          li.appendChild(note);
+        }
+        if (s.explanation) {
+          const exp = document.createElement("div");
+          exp.className = "muted";
+          exp.textContent = `Why: ${s.explanation}`;
+          li.appendChild(exp);
+        }
+        if (!s.done) {
+          const btn = document.createElement("button");
+          btn.textContent = "Mark Done";
+          btn.style.marginTop = "4px";
+          btn.onclick = () => markDone(s.id);
+          li.appendChild(btn);
+        }
+        ol.appendChild(li);
+      }
+    }
+
+    $("btn-build-path").onclick = async () => {
+      try {
+        const data = await api("POST", `/profiles/${encodeURIComponent(profileID())}/path`);
+        renderPlanSteps(data.path.steps);
+        const skipped = $("path-skipped");
+        skipped.innerHTML = "";
+        if (!data.path.skipped || data.path.skipped.length === 0) {
+          skipped.innerHTML = '<li class="muted">None</li>';
+        } else {
+          for (const sk of data.path.skipped) {
+            const li = document.createElement("li");
+            li.textContent = `${sk.title} — ${sk.reason}`;
+            skipped.appendChild(li);
+          }
+        }
+        setStatus("Built learning path");
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    };
+
+    async function markDone(stepID) {
+      try {
+        const data = await api("POST", `/steps/${encodeURIComponent(stepID)}/done`, {
+          profile_id: profileID()
+        });
+        renderPlanSteps(data.plan.steps);
+        await loadNextStep();
+        setStatus(`Completed ${stepID}`);
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    }
+
+    async function loadNextStep() {
+      const data = await api("GET", `/profiles/${encodeURIComponent(profileID())}/next`);
+      const box = $("next-step-box");
+      if (data.done) {
+        box.textContent = "All steps complete!";
+        return;
+      }
+      box.textContent = `Next: [${data.next.id}] ${data.next.title} (${data.next.minutes}m) — ${data.remaining} remaining`;
+    }
+
+    $("btn-next-step").onclick = async () => {
+      try {
+        await loadNextStep();
+        setStatus("Checked next step");
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    };
+
+    $("btn-replan").onclick = async () => {
+      try {
+        const data = await api("POST", `/profiles/${encodeURIComponent(profileID())}/replan`);
+        renderPlanSteps(data.result.plan.steps);
+        const flags = [];
+        if (data.result.rebuilt) flags.push("rebuilt for updated goal/targets");
+        if (data.result.review_inserted) flags.push("inserted review step after missed day");
+        $("replan-box").textContent = flags.length ? `Replan: ${flags.join(", ")}` : "Replan: no changes needed";
+        await loadNextStep();
+        setStatus("Replanned");
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    };
+
+    $("btn-interpret").onclick = async () => {
+      try {
+        const data = await api("POST", "/goals/interpret", {
+          goal: $("agent-goal").value.trim()
+        });
+        const badge = $("agent-source");
+        badge.style.display = "inline-block";
+        badge.textContent = `source: ${data.source}`;
+        badge.className = `badge ${data.source === "llm" ? "llm" : "fallback"}`;
+        $("agent-targets").textContent = `Interpreted target skill IDs: ${(data.targets || []).join(", ") || "none"}`;
+        setStatus(`Interpreted goal via ${data.source}`);
+      } catch (e) {
+        setStatus(e.message, true);
+      }
+    };
+  </script>
+</body>
+</html>

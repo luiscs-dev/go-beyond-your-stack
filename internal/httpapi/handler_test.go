@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"pathfinder/internal/advisor"
 	"pathfinder/internal/gap"
 	"pathfinder/internal/httpapi"
 	"pathfinder/internal/planner"
@@ -45,6 +46,18 @@ type fixedClock struct {
 
 func (c fixedClock) Now() time.Time {
 	return c.now
+}
+
+type fakeAdvisor struct {
+	res advisor.Result
+}
+
+func (f *fakeAdvisor) InterpretGoal(_ context.Context, _ string) (advisor.Result, error) {
+	return f.res, nil
+}
+
+func (f *fakeAdvisor) ExplainSteps(_ context.Context, _ []planner.Step, _ profile.Profile) map[string]string {
+	return nil
 }
 
 type fakeProfileService struct {
@@ -442,6 +455,33 @@ func TestProfileHandlers(t *testing.T) {
 				}
 			},
 		},
+		{
+			name:       "GET / serves embedded HTML UI",
+			method:     http.MethodGet,
+			path:       "/",
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				if !strings.Contains(string(b), "Pathfinder") || !strings.Contains(string(b), "Goal Advisor Agent") {
+					t.Errorf("expected embedded HTML content, got %q", string(b[:min(len(b), 120)]))
+				}
+			},
+		},
+		{
+			name:       "POST /goals/interpret returns targets and source",
+			method:     http.MethodPost,
+			path:       "/goals/interpret",
+			body:       `{"goal":"Learn Go"}`,
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				var got advisor.Result
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatalf("unmarshal interpret response: %v", err)
+				}
+				if got.Source != advisor.SourceFallback || len(got.Targets) != 1 || got.Targets[0] != 52 {
+					t.Errorf("unexpected interpret response: %+v", got)
+				}
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -468,7 +508,8 @@ func TestProfileHandlers(t *testing.T) {
 				},
 			}
 			clock := fixedClock{now: time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)}
-			h := httpapi.NewHandler(svc, gaps, pb, clock)
+			adv := &fakeAdvisor{res: advisor.Result{Targets: []skills.ID{52}, Source: advisor.SourceFallback}}
+			h := httpapi.NewHandler(svc, gaps, pb, clock, adv)
 
 			req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(tc.body))
 			rec := httptest.NewRecorder()

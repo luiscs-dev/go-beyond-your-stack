@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -17,6 +18,9 @@ import (
 )
 
 const defaultMaxBodyBytes = 1 << 20 // 1 MiB
+
+//go:embed index.html
+var indexHTML []byte
 
 // ProfileService defines the profile operations required by the HTTP handlers.
 // Defined in httpapi (where it is used) so handlers depend on a small interface
@@ -76,6 +80,7 @@ func NewHandler(profiles ProfileService, gaps GapAnalyzer, pb PathBuilder, clock
 		advisor:  goalAdvisor,
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", h.serveUI)
 	mux.HandleFunc("POST /profiles", h.createProfile)
 	mux.HandleFunc("GET /profiles/{id}", h.getProfile)
 	mux.HandleFunc("PUT /profiles/{id}/skills", h.updateProfileSkills)
@@ -86,6 +91,7 @@ func NewHandler(profiles ProfileService, gaps GapAnalyzer, pb PathBuilder, clock
 	mux.HandleFunc("POST /steps/{id}/done", h.markStepDone)
 	mux.HandleFunc("GET /profiles/{id}/next", h.getNextStep)
 	mux.HandleFunc("POST /profiles/{id}/replan", h.replanProfile)
+	mux.HandleFunc("POST /goals/interpret", h.interpretGoal)
 	return LimitRequestBody(defaultMaxBodyBytes, mux)
 }
 
@@ -472,6 +478,33 @@ func (h *handler) replanProfile(w http.ResponseWriter, r *http.Request) {
 		ProfileID: p.ID,
 		Result:    res,
 	})
+}
+
+func (h *handler) serveUI(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(indexHTML)
+}
+
+type interpretGoalRequest struct {
+	Goal string `json:"goal"`
+}
+
+func (h *handler) interpretGoal(w http.ResponseWriter, r *http.Request) {
+	if h.advisor == nil {
+		writeError(w, http.StatusInternalServerError, "advisor is not configured")
+		return
+	}
+	var req interpretGoalRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	res, err := h.advisor.InterpretGoal(r.Context(), req.Goal)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to interpret goal")
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func appendUniqueSkillID(ids []skills.ID, target skills.ID) []skills.ID {
