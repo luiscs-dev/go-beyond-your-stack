@@ -28,6 +28,11 @@ go.work.sum
 
 # env file
 .env
+*.local
+
+# Runtime data (keep seed files)
+/data/*.json
+!/data/*seed*.json
 
 # Editor/IDE
 # .idea/
