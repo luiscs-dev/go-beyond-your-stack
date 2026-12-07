@@ -1,0 +1,78 @@
+# Work log
+
+Record the decisions that shaped your solution, and why you made them. Pick real choices you had to weigh, not every small step. Judges and reviewers read this alongside your code, demo and agent files.
+
+Keep it short: a few lines per field is enough. Don't put your name or other personal details in this file.
+
+## Linking decisions to your git history
+
+Every decision must be traceable in your commits. Follow these three rules:
+
+1. **Give each decision an ID**: `D1`, `D2`, `D3`, and so on, in the order you make them.
+2. **Log it when you make it.** Add the entry to this file in the same commit as the first code that carries the decision out, or in an earlier commit. Don't write the log at the end.
+3. **Tag every commit that carries the decision out** with a trailer on the last line of the commit message:
+
+   ```
+   Add retry wrapper for outbound HTTP calls
+
+   Decision: D4
+   ```
+
+   A commit that carries out more than one decision gets one trailer line per decision.
+
+Don't squash, rebase or force-push your history, because that removes the link between this log and your code.
+
+Check your links before you submit:
+
+```
+git log --grep="Decision: D4" --oneline
+git log --oneline -- .worklog/README.md
+```
+
+The first command should list the commits for that decision. The second should show this file growing over the five days, not appearing in one commit at the end.
+
+## About your build
+
+| | |
+|---|---|
+| Stack you built in | |
+| Interface (API, CLI, UI, other) | |
+| Coding agent(s) and model(s) | |
+| LLM used in the agent feature | |
+| Extensions built, if any | |
+
+## Decisions
+
+Copy the block below once per decision.
+
+### D1. Title of the decision
+
+- **When:** day 1, 2, 3, 4 or 5
+- **Area:** for example architecture, data, testing, tooling, interface, agent setup
+- **Context:** what problem or question you faced
+- **Options considered:** the alternatives you weighed, at least two
+- **Choice:** what you went with
+- **Why:** the reasons, including trade-offs you accepted
+- **Agent's role:** what you asked your coding agent to do here, and where you steered, corrected or overruled it
+- **Commits:** short hashes of the commits tagged `Decision: D1`, filled in as you go
+- **Looking back:** would you decide the same way? What would you change with more time?
+
+---
+
+### Decisions
+
+### D1. Standard library only, with a fixed project layout and agent rules file
+
+- **When:** day 1
+- **Area:** architecture
+- **Context:** I'm new to Go and the code is judged on how idiomatic it is. The agent could pull in a web framework or an ORM by default, and I wouldn't yet be able to tell whether that was idiomatic.
+- **Options considered:** a framework such as chi or gin plus an ORM; the standard library (`net/http` with Go 1.22 method routing, `database/sql` or a JSON file) with an `internal/` package layout.
+- **Choice:** standard library only, `internal/` packages per capability, and an `AGENTS.md` that encodes the rules so the agent follows them from the first prompt.
+- **Why:** fewer dependencies means less I can't debug in an unfamiliar language, and the agent's output is easier to review. Trade-off: more routing and JSON boilerplate to write by hand.
+- **Agent's role:** I wrote the rules file and gave the agent the layout and the "no framework, no feature code yet" constraint for setup.
+- **Commits:** abbd93b 
+- **Looking back:** 
+
+## Anything else
+
+Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
