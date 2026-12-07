@@ -12,6 +12,7 @@ import (
 
 	"pathfinder/internal/gap"
 	"pathfinder/internal/httpapi"
+	"pathfinder/internal/planner"
 	"pathfinder/internal/profile"
 	"pathfinder/internal/skills"
 )
@@ -22,6 +23,14 @@ type fakeGapAnalyzer struct {
 
 func (f *fakeGapAnalyzer) AnalyzeProfile(_ profile.Profile) []gap.Gap {
 	return f.gaps
+}
+
+type fakePathBuilder struct {
+	path planner.Path
+}
+
+func (f *fakePathBuilder) Build(_ []gap.Gap, _ profile.Profile) planner.Path {
+	return f.path
 }
 
 type fakeProfileService struct {
@@ -216,7 +225,7 @@ func TestProfileHandlers(t *testing.T) {
 				if err := json.Unmarshal(b, &got); err != nil {
 					t.Fatalf("unmarshal gaps response: %v", err)
 				}
-				if got.ProfileID != "dev-1" || len(got.Gaps) != 1 || got.Gaps[0].Name != "Go" {
+				if got.ProfileID != "dev-1" || len(got.Gaps) != 1 || got.Gaps[0].Name != "Golang" {
 					t.Errorf("unexpected gaps response: %+v", got)
 				}
 			},
@@ -282,6 +291,34 @@ func TestProfileHandlers(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 			wantErr:    true,
 		},
+		{
+			name:   "POST /profiles/{id}/path builds learning path",
+			method: http.MethodPost,
+			path:   "/profiles/dev-1/path",
+			setup: func(f *fakeProfileService) {
+				f.profiles[seed.ID] = seed
+			},
+			wantStatus: http.StatusOK,
+			checkBody: func(t *testing.T, b []byte) {
+				var got struct {
+					ProfileID string       `json:"profile_id"`
+					Path      planner.Path `json:"path"`
+				}
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatalf("unmarshal path response: %v", err)
+				}
+				if got.ProfileID != "dev-1" || len(got.Path.Steps) != 1 || got.Path.Steps[0].ID != "go-types" {
+					t.Errorf("unexpected path response: %+v", got)
+				}
+			},
+		},
+		{
+			name:       "POST /profiles/{id}/path missing profile returns 404",
+			method:     http.MethodPost,
+			path:       "/profiles/missing/path",
+			wantStatus: http.StatusNotFound,
+			wantErr:    true,
+		},
 	}
 
 	for _, tc := range tests {
@@ -292,10 +329,16 @@ func TestProfileHandlers(t *testing.T) {
 			}
 			gaps := &fakeGapAnalyzer{
 				gaps: []gap.Gap{
-					{SkillID: skills.ID(100), Name: "Go", Reason: "Go: required for target goal"},
+					{SkillID: skills.ID(52), Name: "Golang", Reason: "Golang: required for target goal"},
 				},
 			}
-			h := httpapi.NewHandler(svc, gaps)
+			pb := &fakePathBuilder{
+				path: planner.Path{
+					Steps:   []planner.Step{{ID: "go-types", SkillID: skills.ID(52), Title: "Types", Minutes: 20}},
+					Skipped: []planner.SkippedItem{},
+				},
+			}
+			h := httpapi.NewHandler(svc, gaps, pb)
 
 			req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(tc.body))
 			rec := httptest.NewRecorder()

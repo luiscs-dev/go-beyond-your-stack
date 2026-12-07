@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"pathfinder/internal/gap"
+	"pathfinder/internal/planner"
 	"pathfinder/internal/profile"
 	"pathfinder/internal/skills"
 )
@@ -28,18 +29,25 @@ type GapAnalyzer interface {
 	AnalyzeProfile(p profile.Profile) []gap.Gap
 }
 
+// PathBuilder turns skill gaps and a profile into a learning path.
+type PathBuilder interface {
+	Build(gaps []gap.Gap, p profile.Profile) planner.Path
+}
+
 // handler holds dependencies for the HTTP API routes.
 // Methods take *handler as a pointer receiver so the struct is not copied per request.
 type handler struct {
 	profiles ProfileService
 	gaps     GapAnalyzer
+	planner  PathBuilder
 }
 
 // NewHandler builds an http.Handler with Go 1.22 method-based routing.
-func NewHandler(profiles ProfileService, gaps GapAnalyzer) http.Handler {
+func NewHandler(profiles ProfileService, gaps GapAnalyzer, pb PathBuilder) http.Handler {
 	h := &handler{
 		profiles: profiles,
 		gaps:     gaps,
+		planner:  pb,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /profiles", h.createProfile)
@@ -48,6 +56,7 @@ func NewHandler(profiles ProfileService, gaps GapAnalyzer) http.Handler {
 	mux.HandleFunc("GET /profiles/{id}/gaps", h.getProfileGaps)
 	mux.HandleFunc("POST /profiles/{id}/targets/{skillID}", h.addProfileTarget)
 	mux.HandleFunc("DELETE /profiles/{id}/targets/{skillID}", h.removeProfileTarget)
+	mux.HandleFunc("POST /profiles/{id}/path", h.buildProfilePath)
 	return LimitRequestBody(defaultMaxBodyBytes, mux)
 }
 
@@ -229,6 +238,40 @@ func (h *handler) updateProfileTarget(w http.ResponseWriter, r *http.Request, ad
 	}
 
 	writeJSON(w, http.StatusOK, p)
+}
+
+type pathResponse struct {
+	ProfileID string       `json:"profile_id"`
+	Path      planner.Path `json:"path"`
+}
+
+func (h *handler) buildProfilePath(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "profile id is required")
+		return
+	}
+	if h.gaps == nil || h.planner == nil {
+		writeError(w, http.StatusInternalServerError, "path builder is not configured")
+		return
+	}
+
+	p, err := h.profiles.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, profile.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "profile not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to load profile")
+		return
+	}
+
+	gaps := h.gaps.AnalyzeProfile(p)
+	path := h.planner.Build(gaps, p)
+	writeJSON(w, http.StatusOK, pathResponse{
+		ProfileID: p.ID,
+		Path:      path,
+	})
 }
 
 func appendUniqueSkillID(ids []skills.ID, target skills.ID) []skills.ID {

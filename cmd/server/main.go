@@ -14,6 +14,7 @@ import (
 
 	"pathfinder/internal/gap"
 	"pathfinder/internal/httpapi"
+	"pathfinder/internal/planner"
 	"pathfinder/internal/profile"
 	"pathfinder/internal/skills"
 	"pathfinder/internal/store"
@@ -48,10 +49,16 @@ func run(logger *slog.Logger) error {
 		addr = defaultAddr
 	}
 
+	overlay, err := planner.LoadOverlay(graph)
+	if err != nil {
+		return fmt.Errorf("load overlay: %w", err)
+	}
+
 	st := store.NewJSONStore(dataPath)
 	profSvc := profile.NewService(st, graph)
 	gapAnalyzer := gap.NewAnalyzer(graph)
-	apiHandler := httpapi.LimitRequestBody(maxRequestBodyBytes, httpapi.NewHandler(profSvc, gapAnalyzer))
+	pathBuilder := planner.NewBuilder(graph, overlay)
+	apiHandler := httpapi.LimitRequestBody(maxRequestBodyBytes, httpapi.NewHandler(profSvc, gapAnalyzer, pathBuilder))
 
 	srv := &http.Server{
 		Addr:              addr,
