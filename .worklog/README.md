@@ -109,7 +109,7 @@ Copy the block below once per decision.
 - **Commits:** ae7e183
 - **Looking back:**
 
-### D6. Skip or shrink lessons by level, sized for 20-minute steps
+### D5. Skip or shrink lessons by level, sized for 20-minute steps
 
 - **When:** day 4
 - **Area:** planner
@@ -121,6 +121,17 @@ Copy the block below once per decision.
 - **Commits:** d54d062
 - **Looking back:** 
 
+### D6. Replan by inserting a review step, with an injected clock
+
+- **When:** day 4
+- **Area:** planner
+- **Context:** after a missed day the path should help the person restart, not show a growing backlog.
+- **Options considered:** shift the whole schedule and show overdue steps; insert one short review step for the last completed lesson and push the rest back; regenerate the path from scratch each time.
+- **Choice:** persist the plan state with the profile; on replan, rebuild only if the goal or targets changed (keeping completed steps done), and insert a review step of 8 minutes or less after a missed calendar day. Time comes from a `Clock` interface.
+- **Why:** no backlog message, and deterministic tests with a fake clock instead of `time.Now`. Trade-off: progress is stored inside the profile file, and "missed day" depends on a time zone *(say which one you chose)*.
+- **Agent's role:** I specified the rules and the injected clock. The agent chose how to store plan state and added a `PlanState` to the profile.
+- **Commits:** d828336
+- **Looking back:** 
 
 ## Anything else
 
