@@ -2,6 +2,7 @@ package profile_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"testing"
@@ -219,4 +220,42 @@ func TestServiceGet(t *testing.T) {
 			t.Fatalf("Get() err = %v, want context.Canceled", err)
 		}
 	})
+}
+
+func TestSkillEntryUnmarshalJSON(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		wantID  skills.ID
+		wantErr bool
+	}{
+		{
+			name:   "canonical skill_id field",
+			input:  `{"skill_id": 173, "level": "expert", "years": 5}`,
+			wantID: 173,
+		},
+		{
+			name:   "alias skill field",
+			input:  `{"skill": 173, "level": "expert", "years": 5}`,
+			wantID: 173,
+		},
+		{
+			name:    "invalid json",
+			input:   `{bad`,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got profile.SkillEntry
+			err := json.Unmarshal([]byte(tc.input), &got)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Unmarshal() err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if !tc.wantErr && got.SkillID != tc.wantID {
+				t.Errorf("SkillID = %d, want %d", got.SkillID, tc.wantID)
+			}
+		})
+	}
 }

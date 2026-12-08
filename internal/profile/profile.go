@@ -2,6 +2,7 @@ package profile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -44,6 +45,23 @@ type SkillEntry struct {
 	SkillID skills.ID `json:"skill_id"`
 	Level   Level     `json:"level"`
 	Years   float64   `json:"years"`
+}
+
+// UnmarshalJSON accepts either "skill_id" (canonical) or "skill" for SkillID.
+func (s *SkillEntry) UnmarshalJSON(data []byte) error {
+	type alias SkillEntry
+	var aux struct {
+		alias
+		Skill *skills.ID `json:"skill"`
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return fmt.Errorf("unmarshal skill entry: %w", err)
+	}
+	*s = SkillEntry(aux.alias)
+	if s.SkillID == 0 && aux.Skill != nil {
+		s.SkillID = *aux.Skill
+	}
+	return nil
 }
 
 // PlannedStep is a persisted step in a developer's active learning path.
