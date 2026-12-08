@@ -1,4 +1,4 @@
-# Pathfinder
+# Skipstone: skip what you already know.
 
 **Go beyond your stack** — a Go 1.22+ service and embedded web UI that turns a developer's existing skill profile and learning goal into a gap analysis, a personalized 20-minute-chunked learning path, progress tracking with adaptive replanning, and an LLM-backed goal advisor with deterministic fallback.
 
@@ -19,8 +19,8 @@
 
 | Variable | Default | Description |
 |---|---|---|
-| `PATHFINDER_ADDR` | `:8080` | HTTP listen address |
-| `PATHFINDER_DATA_PATH` | `data/profiles.json` | Path to JSON profile store |
+| `SKIPSTONE_ADDR` | `:8080` | HTTP listen address |
+| `SKIPSTONE_DATA_PATH` | `data/profiles.json` | Path to JSON profile store |
 | `LLM_API_KEY` | *(empty)* | API key for LLM provider; when empty, skips LLM and uses keyword fallback |
 | `LLM_BASE_URL` | *(empty)* | OpenAI-compatible base URL (e.g. `https://api.openai.com/v1`) |
 | `LLM_MODEL` | *(empty)* | Model name for chat completions |
