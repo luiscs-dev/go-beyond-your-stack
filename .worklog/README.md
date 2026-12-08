@@ -109,6 +109,19 @@ Copy the block below once per decision.
 - **Commits:** ae7e183
 - **Looking back:**
 
+### D6. Skip or shrink lessons by level, sized for 20-minute steps
+
+- **When:** day 4
+- **Area:** planner
+- **Context:** the path must fit a short daily slot and respect what the person already knows.
+- **Options considered:** fixed-size steps with no skipping; skip lessons entirely when a related skill is known; skip or shrink by level, then split and merge to a 20-minute size.
+- **Choice:** gaps become lessons, `skip_if` rules skip or shrink them by level (a child skill's level counts for its ancestors), then a deterministic topological sort (ties broken by original order), then split above 20 minutes and merge below 8.
+- **Why:** shrinking is more honest than skipping for concepts that map only partly, and a deterministic order makes tests and the demo repeatable. Trade-off: skip rules are hand-written, and skills without lessons get a generic fallback step.
+- **Agent's role:** I specified the pipeline and the thresholds. The agent chose the tie-break rule and the ancestor level propagation, which I accepted.
+- **Commits:** d54d062
+- **Looking back:** 
+
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
