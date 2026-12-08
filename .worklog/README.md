@@ -85,6 +85,19 @@ Copy the block below once per decision.
 - **Commits:** 429bdc4
 - **Looking back:** 
 
+### D3. Gap analysis counts implied skills and supports per-profile target edits
+
+- **When:** day 2
+- **Area:** planner
+- **Context:** skills.json is a parent/child forest, so listing Pandas should not leave a Python gap. Users must also add or remove targets.
+- **Options considered:** exact ID match only; treat a known child as covering its parent, plus Added/Removed lists per profile.
+- **Choice:** Match are handle by IDs.
+- **Why:** fewer false gaps. Trade-off: parent skills inferred from children carry no real level.
+- **Agent's role:** The agent decided how implied skills and fixed some aliases.
+- **Commits:** 438172a, e94895c
+- **Looking back:** 
+
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
