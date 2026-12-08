@@ -133,6 +133,18 @@ Copy the block below once per decision.
 - **Commits:** d828336
 - **Looking back:** 
 
+### D7. Validate LLM output against the graph and fall back
+
+- **When:** day 4
+- **Area:** agent setup
+- **Context:** the LLM maps a free-text goal to skill IDs and writes step explanations, and it can fail, time out, or return IDs that don't exist.
+- **Options considered:** trust the model output; validate every ID against skills.json and fall back to keyword matching (aliases and the goals table); fall back only on hard errors.
+- **Choice:** a `FallbackAdvisor` wrapping an LLM advisor and a keyword advisor. The LLM call has a per-call timeout and at most 2 retries with backoff and jitter on 429, 5xx and timeouts. Returned IDs are validated, unknown ones dropped, and if none remain the keyword result is used. Responses carry `source`. Explanations are optional and omitted on failure.
+- **Why:** the service must work when the LLM doesn't, and a hallucinated ID must never reach gap analysis. Trade-off: the fallback only understands aliases and the goals I wrote, so it is less flexible.
+- **Agent's role:** I specified the interface, retry policy, validation and the failure cases to test. The agent noticed nothing to correct here, and wrote the client, the keyword advisor and 9 httptest subtests. 
+- **Commits:** c42a638
+- **Looking back:** 
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
