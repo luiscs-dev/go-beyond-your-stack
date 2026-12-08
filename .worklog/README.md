@@ -97,6 +97,17 @@ Copy the block below once per decision.
 - **Commits:** 438172a, e94895c
 - **Looking back:** 
 
+### D4. Separate overlay file for lessons, aliases and skip rules, loaded strictly
+
+- **When:** day 3
+- **Area:** data
+- **Context:** skills.json has no lessons, no aliases and no equivalence between technologies, and it belongs to the organizers, so I can't extend it. 
+- **Options considered:** put lessons inside the skill graph; keep a separate overlay file keyed by skill ID, decoded leniently; the same overlay decoded strictly and validated against the graph at load.
+- **Choice:** a separate embedded overlay, decoded with `DisallowUnknownFields`, validated against the graph (unknown skill IDs, duplicate lesson IDs, missing or cyclic `requires`, bad levels or minutes), and exposed read-only through accessors that return copies.
+- **Why:** the taxonomy stays untouched and the lesson content is mine. A typo in a skip rule fails at startup instead of silently disabling it. Trade-off: two files to keep consistent, and stricter loading means a content mistake stops the service from starting.
+- **Agent's role:** I wrote the seed lessons and the prompt with the schema and the rejection rules. The agent found that my spec was impossible in Go, since a struct can't have both a field and a method named `Aliases`, and proposed unexported fields with accessors, which I accepted. 
+- **Commits:** ae7e183
+- **Looking back:**
 
 ## Anything else
 
