@@ -19,8 +19,8 @@
 
 | Variable | Default | Description |
 |---|---|---|
-| `SKIPSTONE_ADDR` | `:8080` | HTTP listen address |
-| `SKIPSTONE_DATA_PATH` | `data/profiles.json` | Path to JSON profile store |
+| `PATHFINDER_ADDR` | `:8080` | HTTP listen address |
+| `PATHFINDER_DATA_PATH` | `data/profiles.json` | Path to JSON profile store |
 | `LLM_API_KEY` | *(empty)* | API key for LLM provider; when empty, skips LLM and uses keyword fallback |
 | `LLM_BASE_URL` | *(empty)* | OpenAI-compatible base URL (e.g. `https://api.openai.com/v1`) |
 | `LLM_MODEL` | *(empty)* | Model name for chat completions |
