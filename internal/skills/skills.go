@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-
+	"sort"
 	"pathfinder"
 )
 
@@ -204,4 +204,17 @@ func (g *Graph) Children(id ID) []Skill {
 func (g *Graph) Resolve(text string) (ID, bool) {
 	id, ok := g.names[normalize(text)]
 	return id, ok
+}
+
+// All returns every skill sorted by ID. The sort makes the order
+// deterministic, because Go map iteration order is random. Callers get
+// copies of the skills (Skill is returned by value), so they cannot
+// change the graph.
+func (g *Graph) All() []Skill {
+	out := make([]Skill, 0, len(g.byID))
+	for _, s := range g.byID {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }

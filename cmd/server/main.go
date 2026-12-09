@@ -29,6 +29,7 @@ const (
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(logger)
 	if err := run(logger); err != nil {
 		logger.Error("server exited with error", "err", err)
 		os.Exit(1)
@@ -59,7 +60,14 @@ func run(logger *slog.Logger) error {
 	profSvc := profile.NewService(st, graph)
 	gapAnalyzer := gap.NewAnalyzer(graph)
 	pathBuilder := planner.NewBuilder(graph, overlay)
-	llmAdvisor := advisor.NewLLMAdvisor(advisor.NewConfigFromEnv(), graph)
+
+	llmCfg := advisor.NewConfigFromEnv()
+	logger.Info("llm config",
+		"key_set", llmCfg.APIKey != "",
+		"model", llmCfg.Model,
+		"base_url_set", llmCfg.BaseURL != "")
+	llmAdvisor := advisor.NewLLMAdvisor(llmCfg, graph)
+
 	kwAdvisor := advisor.NewKeywordAdvisor(graph, overlay)
 	adv := advisor.NewFallbackAdvisor(llmAdvisor, kwAdvisor)
 	apiHandler := httpapi.LimitRequestBody(maxRequestBodyBytes, httpapi.NewHandler(profSvc, gapAnalyzer, pathBuilder, planner.RealClock{}, adv))
@@ -69,7 +77,7 @@ func run(logger *slog.Logger) error {
 		Handler:           apiHandler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 

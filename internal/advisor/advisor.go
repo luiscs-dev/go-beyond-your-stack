@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -26,10 +27,10 @@ const (
 	// SourceFallback indicates the result came from the deterministic keyword fallback.
 	SourceFallback = "fallback"
 
-	defaultTimeout     = 5 * time.Second
+	defaultTimeout     = 60 * time.Second
 	defaultBaseBackoff = 100 * time.Millisecond
-	maxRetries         = 2
-	maxResponseBytes   = 1 << 20 // 1 MiB
+	maxRetries         = 3
+	maxResponseBytes   = 5 << 20 // 1 MiB
 )
 
 // ErrMissingAPIKey is returned when no LLM API key is configured.
@@ -78,6 +79,7 @@ type LLMAdvisor struct {
 	cfg    Config
 	graph  *skills.Graph
 	client *http.Client
+	catalog string
 }
 
 // NewLLMAdvisor constructs an LLMAdvisor validated against graph.
@@ -96,6 +98,7 @@ func NewLLMAdvisor(cfg Config, graph *skills.Graph) *LLMAdvisor {
 		cfg:    cfg,
 		graph:  graph,
 		client: client,
+		catalog: buildCatalog(graph),
 	}
 }
 
@@ -116,11 +119,19 @@ func (a *LLMAdvisor) InterpretGoal(ctx context.Context, text string) (Result, er
 		return Result{}, errors.New("llm advisor: missing LLM_BASE_URL")
 	}
 
+
 	prompt := fmt.Sprintf(
-		"Map the following developer learning goal to integer skill IDs. "+
-			"Return ONLY strict JSON of the form {\"targets\": [52]} with no extra text.\nGoal: %s",
-		strings.TrimSpace(text),
+		"You map a developer's learning goal to skills from a fixed catalog.\n"+
+			"Rules:\n"+
+			"- Use ONLY IDs that appear in the catalog below. Never invent IDs.\n"+
+			"- Return the skills the developer must have to reach the goal (usually 2 to 6).\n"+
+			"- If nothing in the catalog fits, return an empty list.\n"+
+			"- Return ONLY strict JSON: {\"targets\": [<ids>]}\n\n"+
+			"Catalog (id: name):\n%s\n"+
+			"Goal: %s",
+		a.catalog, strings.TrimSpace(text),
 	)
+
 	content, err := a.callWithRetry(ctx, prompt)
 	if err != nil {
 		return Result{}, fmt.Errorf("llm interpret goal: %w", err)
@@ -402,9 +413,13 @@ func NewFallbackAdvisor(primary, fallback Advisor) *FallbackAdvisor {
 func (f *FallbackAdvisor) InterpretGoal(ctx context.Context, text string) (Result, error) {
 	if f.primary != nil {
 		if llm, ok := f.primary.(*LLMAdvisor); !ok || llm.HasKey() {
-			if res, err := f.primary.InterpretGoal(ctx, text); err == nil && len(res.Targets) > 0 {
+			res, err := f.primary.InterpretGoal(ctx, text)
+			if err == nil && len(res.Targets) > 0 {
+				slog.Info("goal: llm ok", "targets", len(res.Targets))
 				return res, nil
 			}
+			slog.Warn("goal: llm failed, using fallback",
+				"error", err, "targets", len(res.Targets))
 		}
 	}
 	if f.fallback == nil {
@@ -430,7 +445,27 @@ func (f *FallbackAdvisor) ExplainSteps(ctx context.Context, steps []planner.Step
 	}
 	explanations, err := explainer.ExplainSteps(ctx, steps, p)
 	if err != nil {
+		slog.Warn("step explanations unavailable", "error", err)
 		return nil
 	}
 	return explanations
+}
+
+// buildCatalog renders the taxonomy as "id: name" lines, adding the parent
+// name where there is one so the model sees how skills relate.
+func buildCatalog(g *skills.Graph) string {
+	if g == nil {
+		return ""
+	}
+	var sb strings.Builder
+	for _, s := range g.All() {
+		if s.ParentID != nil {
+			if p, ok := g.Skill(*s.ParentID); ok {
+				fmt.Fprintf(&sb, "%d: %s (part of %s)\n", s.ID, s.Name, p.Name)
+				continue
+			}
+		}
+		fmt.Fprintf(&sb, "%d: %s\n", s.ID, s.Name)
+	}
+	return sb.String()
 }
